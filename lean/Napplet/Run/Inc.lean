@@ -10,7 +10,7 @@ import Napplet.Nap.Inc
 /-!
 # NAP-INC runtime component
 
-Upstream: `napplet/naps` `master`, `naps/NAP-INC.md` at `377bf939`.
+Upstream: `napplet/naps` `master`, `naps/NAP-INC.md` at `005a70fd`.
 
 Wire (napplet → shell): `inc.emit {topic, payload?}`, `inc.subscribe {id, topic}`,
 `inc.unsubscribe {topic}`, `inc.channel.open {id, target}`,
@@ -497,6 +497,15 @@ theorem broadcast_delivery (h : Host) (w : World) (cx : Ctx) (s : St) (pl : Opti
   obtain ⟨c, hc, ⟨p, i⟩, hp, rfl⟩ := he
   exact ⟨c, hc, p, i, hp, (Channel.peer?_some hp).2.2, rfl⟩
 
+/-- The other direction: every channel the sender belongs to is sent to. An empty
+output does not satisfy this. -/
+theorem broadcast_covers (h : Host) (w : World) (cx : Ctx) (s : St) (pl : Option Json)
+    {c : Channel} (hc : c ∈ s.channels) {p : PortId} {i : String}
+    (hp : c.peer? cx.port = some (p, i)) :
+    .send p (chEventJson c.id cx.endpointId pl) ∈ (handle h w cx s (.chBroadcast pl)).2 := by
+  simp only [handle, List.mem_filterMap, Option.map_eq_some_iff]
+  exact ⟨c, hc, ⟨p, i⟩, hp, rfl⟩
+
 /-- A member's close removes the channel and notifies both members, without `reason`. -/
 theorem close_notifies_both (h : Host) (w : World) (cx : Ctx) (s : St) (ch : String) (c : Channel)
     (hc : s.channels.find? (·.id == ch) = some c) (hm : c.has cx.port = true) :
@@ -622,6 +631,13 @@ private def s2 : St := (handle hst wAB ctxA s1 (.chOpen "ch1" "endpoint-20")).1
   [(1, "{ \"type\": \"inc.channel.event\", \"channelId\": \"c-0\", \"sender\": \"endpoint-20\", \"payload\": { \"status\": \"playing\", \"track\": 3 } }")]
 #guard sendsSame (handle hst wAB ctxA s2 (.chBroadcast (some (Json.parse! "{ \"announcement\": \"shutting down\" }")))).2
   [(2, "{ \"type\": \"inc.channel.event\", \"channelId\": \"c-0\", \"sender\": \"endpoint-10\", \"payload\": { \"announcement\": \"shutting down\" } }")]
+private def sTwo : St :=
+  { cfg := {}, subs := [], next := 2,
+    channels := [⟨"c-0", 1, "endpoint-10", 2, "endpoint-20"⟩,
+                 ⟨"c-1", 1, "endpoint-10", 3, "endpoint-30"⟩] }
+#guard sendsSame (handle hst wAB ctxA sTwo (.chBroadcast (some (Json.parse! "{ \"announcement\": \"shutting down\" }")))).2
+  [(2, "{ \"type\": \"inc.channel.event\", \"channelId\": \"c-0\", \"sender\": \"endpoint-10\", \"payload\": { \"announcement\": \"shutting down\" } }"),
+   (3, "{ \"type\": \"inc.channel.event\", \"channelId\": \"c-1\", \"sender\": \"endpoint-10\", \"payload\": { \"announcement\": \"shutting down\" } }")]
 #guard sendsSame (handle hst wAB ctxA s2 (.chList "l1")).2
   [(1, "{ \"type\": \"inc.channel.list.result\", \"id\": \"l1\", \"channels\": [{ \"id\": \"c-0\", \"peer\": \"endpoint-20\" }] }")]
 #guard sendsSame (handle hst wAB ctxA s2 (.chClose "c-0")).2

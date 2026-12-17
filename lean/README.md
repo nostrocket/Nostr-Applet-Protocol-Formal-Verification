@@ -202,15 +202,16 @@ the model. This table only shows, for each, which item of the two above it uses.
 
 | Spec | Source | Commit |
 |---|---|---|
-| NIP-5D | `dskvr/nips` branch `nip/5d` (nostr-protocol/nips#2303) | `f60550c3409d6d81a875088ec83e660571e10504` |
+| NIP-5D | `dskvr/nips` branch `nip/5d` (nostr-protocol/nips#2303) | `c56ab13d448b9995db58885813e9901569a96218` |
 | Web projection | `napplet/naps` `master` `projections/web.md`, with PR #148's `intent.launch` binding | `377bf939c6c906817084b43dd21d424de646dbc2`; PR #148 at `9e25e6768b0528e5848297ce0b338bb3c94302bf` |
-| NAP-INC, NAP-THEME | `napplet/naps` `master` | `377bf939c6c906817084b43dd21d424de646dbc2` |
+| NAP-INC | `napplet/naps` `master` (PR #162) | `005a70fd3e3f80f8221219c298c3a74170735b82` |
+| NAP-THEME | `napplet/naps` `master` | `377bf939c6c906817084b43dd21d424de646dbc2` |
 | NAP-SHELL | `master` plus PR #142, `nap-shell-compatibility` (`domains`, `check`) | `b9b0b7e38d99d9e3ad0b79e3de61b349156ee41f` |
-| NAP-INTENT | `master` plus PR #148, `nap-intent-launch` (explicit launch), and PR #128, `nap-intent-history` (selected-instance delivery) | `9e25e6768b0528e5848297ce0b338bb3c94302bf`, `74f9bf85ebb83b50b7b2ad8308a835d5f3113cd9` |
+| NAP-INTENT | `master` plus closed PR #148, `nap-intent-launch` (frozen unadopted candidate), and PR #128, `nap-intent-history` (selected-instance delivery) | `9e25e6768b0528e5848297ce0b338bb3c94302bf`, `74f9bf85ebb83b50b7b2ad8308a835d5f3113cd9` |
 | NAP-IDENTITY | `master` plus PR #155, `nap-identity` (`profile` required and nullable) | `c13e8891ca6375bd0063b6dbd995ba42088df75e` |
 | NAP-RELAY | PR #2, `nub-relay` | `9f30b3505335a52c574ff570576687d6467021ff` |
 | NAP-STORAGE | PR #3, `nub-storage` | `4f4cf0ca7ecbd24c284a5d63bcd85e3de6af37ca` |
-| NAP-KEYS | PR #9, `nub-keys` | `8869a4cf77b023f4b049f47c546910a0280dc1a6` |
+| NAP-KEYS | PR #9, `nub-keys` | `f3292a15479a5a99520e89176abba51d6d9a9cef` |
 | NAP-MEDIA | PR #10, `nub-media` | `7806f438530251fce5129f8e6239d6b642278759` |
 | NAP-NOTIFY | PR #11, `nub-notify` | `67877ef6c31ec8acee3125c1d8b4c781010e37dc` |
 | NAP-CONFIG | PR #14, `nub-config` | `bed9cb5b1e7c9b5babee8870aa18b12949af1d62` |
@@ -225,10 +226,13 @@ the model. This table only shows, for each, which item of the two above it uses.
 | SDK (where the text is silent) | `napplet/web` `main` | `49022721f5ed6067c158f1fee0a8daff6057d0e8` |
 | Reference runtime (where the text is silent) | `kehto/web` `main` | `3181ac164eee4a4fc96020c053e8df16d1938298` |
 
-All PRs were still open on 2026-11-22; none had merged since the digest was written.
-PRs #142, #148, #128 and #155 amend NAPs that are already on `master`; the model follows
-the amended text. #148 and #128 both branch from `master`'s NAP-INTENT and overlap only in
-their changelog lines, so `verify_upstream.sh` combines them with `git merge-file --union`.
+NAP-INC PR #162 merged on 2026-12-06 (`005a70fd`). PR #148 was closed unmerged on
+2026-12-11 in favor of NAP-LAUNCH PR #165. This model keeps #148's `intent.launch`
+text as a frozen unadopted candidate and does not adopt NAP-LAUNCH. The other
+tracked proposal branches were still open on 2026-12-13. PRs #142, #128 and #155
+amend NAPs that are already on `master`; the model follows those amended texts.
+#148 and #128 both branch from `master`'s NAP-INTENT and overlap only in their
+changelog lines, so `verify_upstream.sh` combines them with `git merge-file --union`.
 `scripts/verify_upstream.sh DIR` fetches every text above at its recorded commit and
 reruns the coverage checks (wire types, the 93 request examples, the response
 examples) and the end-to-end vectors against exactly those texts.
@@ -362,13 +366,16 @@ None of the earlier theorems is false against the upstream text.
 
 Each of these is a candidate clarification for the spec:
 
-1. **`hello` with zero or several ports, before handoff.** The spec says to accept
-   only exactly one port. The model drops it silently rather than tearing down.
-2. **Window messages other than `hello` before handoff.** The spec revokes only
-   "after handoff". The model ignores earlier ones.
-3. **`hello` naming a port already bound to another frame.** This is not covered by
-   the spec. The model drops it, which the invariant needs, because a port must
-   belong to at most one window.
+1. **`hello` with zero or several ports, before handoff.** The draft at `c56ab13`
+   requires teardown. The model removes the frame, closes each transferred port
+   that is not already bound, and does not bind. That close list is only this
+   pre-handoff case. A second hello closes the bound port from `revoke`. The host
+   closes any extra fresh transfers with `freshCloses`.
+2. **Window messages other than `hello` before handoff.** The same draft treats
+   them as a bootstrap fault. The model removes the frame.
+3. **`hello` naming a port already bound to another frame.** The draft requires
+   tearing down the presenter and leaving the existing binding in place. The model
+   does that and does not close the already-bound port.
 4. **Window ids are never reused.** This follows from "MUST NOT re-bind an identity to
    an existing iframe". The model makes `create` on any known window a no-op.
 5. **Unknown names in `R`.** These are treated as missing required domains.
@@ -389,9 +396,10 @@ Each of these is a candidate clarification for the spec:
 10. **RELAY: reusing a `subId`.** The new subscription replaces the caller's
     previous one with that `subId`. Subscriptions are namespaced per endpoint, so
     one napplet cannot close another's.
-11. **RELAY ciphertext detection.** NIP-5D forbids signing ciphertext a napplet
-    supplies, but gives no test for it. The model uses an opaque
-    `looksCiphertext` predicate on the napplet-supplied content. For
+11. **RELAY ciphertext detection.** The draft at `c56ab13` says a shell SHOULD NOT
+    sign or broadcast content it has reason to believe is ciphertext, and that detection is
+    heuristic. The model keeps the stronger refusal: an opaque `looksCiphertext`
+    predicate on the napplet-supplied content is never signed or broadcast. For
     `publishEncrypted`, it checks the plaintext before the shell encrypts.
 12. **RESOURCE address classes.** The spec lists RFC1918, loopback, link-local,
     ULA and 169.254.169.254. The model also blocks CGNAT (100.64/10),
@@ -422,9 +430,10 @@ Each of these is a candidate clarification for the spec:
     but it is not alphabetical (the open review issue). The model uses the stated
     order, and parses modifiers in any order to one canonical form. The key segment
     is compared exactly, so reserved Ctrl+W/T/L are listed in both cases.
-21. **KEYS: conflicting `defaultKey`.** The spec says the shell MAY bind. The model
-    leaves an action unbound if its hint is reserved or already bound, so no combo
-    is ever bound twice.
+21. **KEYS: conflicting `defaultKey`.** The draft at `f3292a15` requires that an
+    occupied combo stay unbound while registration still succeeds. The model does
+    that for a combo already bound by this napplet or another, and also leaves a
+    reserved hint unbound.
 22. **MEDIA: initial state.** After a successful create, the model starts a session
     `stopped`. The spec does not define the first state (open review issue).
 23. **MEDIA: focus pause and user pause.** The model records that focus loss
@@ -768,7 +777,7 @@ invocation rate limits; UPLOAD showing the metadata-stripping policy to the user
 allowance recurrence windows and target binding; CVM per-napplet concurrency limits;
 NOTIFY consent for `urgent`; DISPLAY update-rate bounds; KEYS caps on actions per
 napplet; and these:
-INC `shell:*` topic interception and emit ACLs, INTENT discovery of uninstalled
+INC emit ACLs, INTENT discovery of uninstalled
 recommendations, RESOURCE single-flight caching and per-minute rate limits, MEDIA
 promoted (detached) playback, CONFIG's `config.settingsOpened` acknowledgement and
 `$version` migration across artifact hashes.

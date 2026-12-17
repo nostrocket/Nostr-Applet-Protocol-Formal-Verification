@@ -1,13 +1,13 @@
 # NAP-INC conformance
 
-Upstream: `napplet/naps` `naps/NAP-INC.md` at `377bf939c6c906817084b43dd21d424de646dbc2`.
+Upstream: `napplet/naps` `naps/NAP-INC.md` at `005a70fd3e3f80f8221219c298c3a74170735b82`.
 Lean: `Napplet/Run/Inc.lean` (component), `Napplet/Nap/Inc.lean` (pure model),
 `Napplet/Component.lean` (`Ctx.endpointId`), `Napplet/BindingUri.lean` and
 `Napplet/Binding.lean` (napplet side), `Napplet/Host.lean` §INC (`revoke` event).
 
 | # | Upstream statement (short quote) | Level | Status | Lean |
 |---|---|---|---|---|
-| 1 | "The shell MAY also use INC topics for internal coordination" | MAY | OPTIONAL | Not done; README "Optional behaviours" (`shell:*` interception) |
+| 1 | "MUST NOT consume a topic itself instead of routing it to subscribers" | MUST NOT | OK | Exact `==` delivery (`Run/Inc.lean`); the shell does not keep a topic for itself |
 | 2 | `IncEvent.topic`, `.sender` required; `.payload` optional | schema | OK | `Run/Inc.lean:195-196` `eventJson` |
 | 3 | `ChannelHandle`/`ChannelInfo` `id`, `peer` required; `ChannelEvent` `channelId`, `sender` required; `ChannelClosed.channelId` required | schema | OK | `Run/Inc.lean:204-220` |
 | 4 | Endpoint identifiers "MUST NOT be interpreted as a manifest `d` tag" | MUST NOT | OK | `Component.lean:56` `endpointId` (`endpoint-<window>` or shell name); never derived from `d` |
@@ -40,7 +40,7 @@ Lean: `Napplet/Run/Inc.lean` (component), `Napplet/Nap/Inc.lean` (pure model),
 | 31 | "The shell MUST NOT deliver `inc.event` back to the emitting napplet" | MUST NOT | OK | `Run/Inc.lean:248` (`x.1 != cx.port`); theorem `emit_delivery` |
 | 32 | "The shell MUST respond to `inc.subscribe` with `inc.subscribe.result` carrying the same `id`" | MUST | OK | theorem `subscribe_answered` (`Run/Inc.lean:428`); missing `topic` → `"invalid request"` (156) |
 | 33 | "The shell MUST honor `inc.unsubscribe` by removing the subscription for that topic" | MUST | OK | `Run/Inc.lean:255` |
-| 34 | "The shell MAY intercept specific topic prefixes"; "MAY enforce ACL checks ... reject subscriptions or emits" | MAY | OK / OPTIONAL | Subscribe ACL `Cfg.subscribeAllowed` (`Run/Inc.lean:73`); interception and emit ACL left out (README optional list) |
+| 34 | "MUST NOT parse, decode, normalize, prefix-match, or wildcard-match a topic for routing, and MUST NOT consume a topic itself" | MUST NOT | OK | `Run/Inc.lean` exact `==`. Prefix interception is not implemented. Subscribe ACL remains a separate MAY (`Cfg.subscribeAllowed`) |
 | 35 | "The shell MUST respond to `inc.channel.open` with `inc.channel.open.result` carrying the same `id`" | MUST | OK | `Run/Inc.lean:230-244`; theorem `open_cases` (449); missing `target` → `"invalid request"` (167) |
 | 36 | "The shell MUST assign a `channelId` (opaque identifier) on successful channel open" | MUST | OK | `Run/Inc.lean:225,241` (`c-<n>` or `Cfg.channelName`, decision 33) |
 | 37 | "The shell MUST validate that the target endpoint identifier exists and has a live napplet endpoint" | MUST | OK | `Run/Inc.lean:231` `World.byEndpointId?` over live endpoints; theorem `byEndpointId_live` (321) |
@@ -53,7 +53,7 @@ Lean: `Napplet/Run/Inc.lean` (component), `Napplet/Nap/Inc.lean` (pure model),
 | 44 | "The shell MUST NOT perform per-message validation on channel messages after open" | MUST NOT | OK | Row 18 (only membership is checked: a non-member's `channelId` is ignored, theorem `nonmember_ignored` 509) |
 | 45 | "The shell MUST send `inc.channel.closed` to both sides when a channel is torn down (graceful close, iframe removal, or ACL revocation)" | MUST | OK + DECISION | Close: `Run/Inc.lean:275`; revocation: `revoke` (282), `Host.lean:346-351`; iframe removal sends only to the survivor (`drop`, 294-297), because the removed side's port is closed: README INC paragraph ("to the surviving peer only") |
 | 46 | "The shell MUST respond to `inc.channel.list` with `inc.channel.list.result` listing the napplet's active channels" | MUST | OK | `Run/Inc.lean:267-269` (inbound and outbound) |
-| 47 | "The shell MUST deliver `inc.channel.broadcast` to all open channel peers of the sender, excluding the sender itself" | MUST | OK | `Run/Inc.lean:264-266`; theorem `broadcast_delivery` (492); `Channel.peer?` never returns the caller (theorem `peer?_some`, 101) |
+| 47 | "The shell MUST deliver `inc.channel.broadcast` to all open channel peers of the sender, excluding the sender itself" | MUST | OK | `Run/Inc.lean` `chBroadcast`; `broadcast_delivery` (every output belongs to a peer) and `broadcast_covers` (every peer is an output). The two-channel vector fails if only the first peer is sent. `Channel.peer?` never returns the caller (`peer?_some`) |
 | 48 | "The shell MUST clean up channel state when a napplet endpoint is destroyed, sending `inc.channel.closed` with `reason: \"peer destroyed\"` to the surviving endpoint" | MUST | OK | `Run/Inc.lean:294-297`; theorems `drop_notifies_peers` (530), `drop_removes` (537), `teardown_clears` (`Runtime.lean:906`) |
 | 49 | "The shell MAY enforce ACL checks on `inc.channel.open`"; "MAY impose a maximum number of concurrent channels" | MAY | OK | `Cfg.openAllowed` (`Run/Inc.lean:75`, `"target denied"`); `Cfg.maxChannels` (77, `"channel limit reached"`) |
 | 50 | "The shell MAY restrict topics via ACL" | MAY | OK | Row 34 |
@@ -62,3 +62,5 @@ Lean: `Napplet/Run/Inc.lean` (component), `Napplet/Nap/Inc.lean` (pure model),
 | 53 | "The runtime SHOULD rate-limit opens and bound buffers per napplet" | SHOULD | OPTIONAL (not listed) | Only the concurrent-channel cap exists; README does not list open rate limits or buffer bounds |
 | 54 | "Channel IDs are opaque. Napplets cannot enumerate or guess other channels' IDs" | normative prose | OK (by membership) | Default ids `c-<n>` are guessable, but a non-member's emit/close is ignored (theorem `nonmember_ignored`, `Run/Inc.lean:509`) and `inc.channel.list` shows only own channels, so guessing gives no access |
 | 55 | "Napplets SHOULD NOT send sensitive data via broadcast" | SHOULD NOT | NAPPLET | — |
+| 56 | "The runtime MUST deliver each payload so the receiver gets a value equal to" the sender's; a binding MUST reject an over-size topic emit before emission | MUST | OK + OPTIONAL | Delivery copies the JSON (`eventJson`). No payload size limit is configured, so the pre-emission reject does not fire |
+| 57 | "Limits apply per channel. When a limit prevents delivery on a channel" the runtime closes that channel and notifies both endpoints instead of dropping one recipient | MUST | OK + OPTIONAL | Configuring a per-message limit is optional. This model configures none, so broadcast delivers to every peer (`broadcast_covers`). When a configured limit prevents delivery, the runtime MUST close that channel and notify both endpoints with a reason. It MUST NOT skip the peer. The open cap `Cfg.maxChannels` refuses a new channel before it exists |

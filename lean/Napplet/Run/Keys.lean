@@ -10,7 +10,7 @@ import Napplet.Nap.Keys
 /-!
 # NAP-KEYS runtime component
 
-Upstream: `napplet/naps` PR #9, `naps/NAP-KEYS.md` at `8869a4cf`.
+Upstream: `napplet/naps` PR #9, `naps/NAP-KEYS.md` at `f3292a15`.
 
 Wire (napplet → shell): `keys.forward {key, code, ctrl, alt, shift, meta}` (no `id`),
 `keys.registerAction {id, action: {id, label, defaultKey?}}`,
@@ -822,6 +822,21 @@ def dupRes : Json := Json.parse! "{ \"type\": \"keys.registerAction.result\", \"
 
 def s1 : St := (step St.init regReq).1
 def s2 : St := (step s1 undoReq).1
+def otherCtx : Ctx :=
+  { port := 8, window := 2, identity := { dTag := some "other", artifactHash := "h2" },
+    exposed := [.keys], inst := 1 }
+def occupyReq : Json := Json.parse! "{ \"type\": \"keys.registerAction\", \"id\": \"r9\", \"action\": { \"id\": \"find\", \"label\": \"Find\", \"defaultKey\": \"Ctrl+S\" } }"
+def occupyRes : Json := Json.parse! "{ \"type\": \"keys.registerAction.result\", \"id\": \"r9\", \"actionId\": \"find\" }"
+-- A combo already bound for this napplet or another stays unbound, and registration still succeeds.
+#guard match (step s1 (Json.parse! "{ \"type\": \"keys.registerAction\", \"id\": \"r8\", \"action\": { \"id\": \"find\", \"label\": \"Find\", \"defaultKey\": \"Ctrl+S\" } }")).2 with
+  | m :: _ => Json.same m (Json.parse! "{ \"type\": \"keys.registerAction.result\", \"id\": \"r8\", \"actionId\": \"find\" }")
+  | _ => false
+#guard match decode occupyReq with
+  | .ok r =>
+    match sentJson (handle sampleHost { sampleWorld with live := [sampleCtx, otherCtx] } otherCtx s1 r).2 with
+    | m :: _ => Json.same m occupyRes
+    | _ => false
+  | _ => false
 
 #guard decode regReq matches .ok (.registerAction "r1" "editor.save" "Save" (some "Ctrl+S"))
 #guard decode fwdReq matches .ok (.forward "j" "KeyJ" false false false false)

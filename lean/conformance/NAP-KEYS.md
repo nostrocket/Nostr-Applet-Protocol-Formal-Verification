@@ -1,7 +1,7 @@
 # NAP-KEYS conformance
 
 Upstream: `napplet/naps` PR #9, branch `nub-keys`, `naps/NAP-KEYS.md` at
-`8869a4cf77b023f4b049f47c546910a0280dc1a6`.
+`f3292a15479a5a99520e89176abba51d6d9a9cef`.
 
 Lean: `Napplet/Run/Keys.lean` (component), `Napplet/Nap/Keys.lean` (pure model, including
 the napplet shim's `route`), `Napplet/Host.lean` §KEYS (lines 399-423). "README" means
@@ -37,6 +37,7 @@ the napplet shim's `route`), `Napplet/Host.lean` §KEYS (lines 399-423). "README
 | 26 | "the shell MUST NOT rely on the napplet to suppress correctly for security-critical bindings" | MUST | OK | `handle .forward` :191 processes every forward the same way and checks no napplet-side state; host processing is independent of the suppress list |
 | 27 | "napplet ... SHOULD validate the `actionId` against its own registered actions" | SHOULD | NAPPLET | Not modelled in `Binding`; shell sends `keys.action` only for registered actions (`action_only_owner`) |
 | 28 | Text inputs: forwarding suppressed to prevent credential leakage | (normative) | NAPPLET | `NapKeys.route`, theorem `text_input_never_forwarded` |
+| 29 | "MUST NOT bind a combo that is already bound to another action"; registration still succeeds and `binding` is absent | MUST | OK | `Run/Keys.lean` occupied-combo guards. A second action with the same combo gets a result with no `binding` and no `error` |
 
 ## MISMATCH items (all resolved; see README decisions 35–47 and Host.lean)
 

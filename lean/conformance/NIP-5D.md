@@ -1,6 +1,7 @@
 # NIP-5D conformance
 
-Upstream: `nostr-protocol/nips` PR #2303, `5D.md` at `f60550c3409d6d81a875088ec83e660571e10504`.
+Upstream: `nostr-protocol/nips` PR #2303, `5D.md` at `c56ab13d448b9995db58885813e9901569a96218`.
+The pull request is still open. This file tracks that draft, not an adopted NIP.
 Lean: `Napplet/Shell.lean` (transport and identity state machine), `Napplet/Manifest.lean`
 (verification and metadata), `Napplet/Capability.lean` (exposure, `R`/`N` checks),
 `Napplet/Runtime.lean` (composition), `Napplet/Binding.lean` (bootstrap),
@@ -8,11 +9,8 @@ Lean: `Napplet/Shell.lean` (transport and identity state machine), `Napplet/Mani
 
 Status `N/A` marks statements that bind NAP spec authors rather than a shell, napplet or host.
 
-Note: `lean/README.md` in the working tree has lost the text between its lines 23 and 24
-(the upstream commit list, the "Modelling decisions" heading and decisions 1 and 2). The
-`DECISION` rows below that cite decisions 1 and 2 refer to their earlier wording: (1) a `hello`
-with zero or several ports before handoff is dropped; (2) window messages other than `hello`
-before handoff are ignored.
+Decisions 1–3 in `lean/README.md` now follow this draft: a pre-handoff fault removes
+the frame, and a hello that presents an already-bound port removes only the presenter.
 
 | # | Upstream statement (short quote) | Level | Status | Lean |
 |---|---|---|---|---|
@@ -24,7 +22,7 @@ before handoff are ignored.
 | 6 | "Shells SHOULD verify the bootstrap ... in CI, with a reachable-port scan" | SHOULD | OPTIONAL (not listed) | Not modelled; README does not list it among optional behaviours |
 | 7 | "MUST use this sandbox attribute: `sandbox=\"allow-scripts\"`" | MUST | HOST | `Host.lean:57`; `Runtime.lean:161` `iframeCreated` docstring |
 | 8 | "The `allow-same-origin` token MUST NOT be present" (also Security 1) | MUST NOT | HOST | `Host.lean:57` (`sandbox="allow-scripts"` only) |
-| 9 | Accept `napplet.hello` only when source is a created iframe's `contentWindow` "and exactly one port is attached" | MUST (implied) | OK | `Shell.lean:131-145` (`[p]` only); zero/several ports dropped: DECISION 1 |
+| 9 | Accept `napplet.hello` only when source is a created iframe's `contentWindow` "and exactly one port is attached" | MUST | OK | `Shell.lean:131-145`; a different count calls `revoke` (`hello_wrong_count_teardown`) |
 | 10 | "Messages from unknown sources ... MUST be silently dropped" | MUST | OK | `Shell.lean:145,149` (unknown window → `(s, [])`); `Host.lean:68` |
 | 11 | "Shells MUST inject `window.napplet` before any napplet script runs" | MUST | OK + HOST | `Host.lean:59-60`; `Bootstrap.srcdoc` injects `Bootstrap.bootstrapJs`, which defines `window.napplet`, as the first script in `head` (`Srcdoc.csp_first`) |
 | 12 | "The namespace MUST contain only the NAP domain objects the shell exposes" | MUST | OK + HOST | `Shell.lean:116-124` `iframeCreated w id ex` with `ex = exposedFor`; theorem `create_exposure` (`Shell.lean:426`); `Host.lean:60` "exposing exactly `exposed`"; `Bootstrap.bootstrapJs exposed` installs exactly the `exposed` domains (vector `EXPOSED`) |
@@ -39,7 +37,7 @@ before handoff are ignored.
 | 21 | "Bind `(dTag, artifactHash)` to the port carried by the first valid `napplet.hello`" | MUST | OK | `Shell.lean:133-141`; output `bound` |
 | 22 | "A gateway MAY serve the bytes ... the runtime MUST verify its output against the signed manifest" | MAY / MUST | OK | `checkManifest` applies to any bytes (`Manifest.lean:244`); `Host.lean:55-56` |
 | 23 | "The shell MUST therefore accept at most one `napplet.hello` per iframe" | MUST | OK | `Shell.lean:144`; theorem `revoke_second_hello` (361) |
-| 24 | Evidence of replacement: second hello / window message after handoff / second `load` / port close | MUST | OK | `Shell.lean:129,144,148,152`; theorems `revoke_second_hello` (361), `revoke_window_msg` (369), `revoke_second_load` (377), `revoke_port_closed` (673); window messages before handoff ignored: DECISION 2 |
+| 24 | Evidence of replacement: second hello / any window message on a live frame / second `load` / port close / child browsing context | MUST | OK | `Shell.lean:129,144,148,152`; theorems `revoke_second_hello`, `revoke_window_msg`, `pre_handoff_window_teardown`, `revoke_second_load`, `revoke_port_closed`; child context is a host-delivered `windowMsg` (`Host.lean`) |
 | 25 | "the shell MUST close the port, revoke the identity binding and every grant and session ..., and remove the iframe" | MUST | OK | `Shell.lean:93` `revoke`; component state: `Runtime.lean:274` `dropAll`, theorems `port_closed_teardown`, `second_hello_teardown`, `teardown_clears` (`Runtime.lean:906`) |
 | 26 | "`close()` MUST be explicit on every teardown path" | MUST | OK | `Shell.lean:98`; theorem `step_unbind` (727): a binding disappears only with `closePort`; host applies `MessagePort.close()` (`Host.lean:66-67`) |
 | 27 | "The shell MAY then create a fresh iframe from the verified bytes" | MAY | OK | New window via `Input.create` (window ids never reused, decision 4) |
@@ -90,11 +88,16 @@ before handoff are ignored.
 | 72 | Security 3: binding to the verified document's port; "the shell tears the frame down" on navigation/reload | (restates) | OK | Rows 21–26 |
 | 73 | Security 4: "a napplet failing either check MUST be rejected" | MUST | OK | `Manifest.lean:246,258`; `Shell.lean:121` (`rejected`) |
 | 74 | Security 5: "Runtime injection ... MUST be limited to the `window.napplet` namespace and MUST NOT change the napplet bytes used to compute `artifactHash`" | MUST | OK + HOST | Hash computed from the fetched bytes before injection (`Manifest.lean:258-261`); injection `Host.lean:57-60`; `Srcdoc.buildSrcdoc_bytes`: injection never changes the verified bytes (a leading BOM is dropped, as UTF-8 decoding does) |
-| 75 | Security 7: "Shells MUST NOT sign or broadcast events containing ciphertext received from a napplet" | MUST NOT | OK | `Host.looksCiphertext` (`Host.lean:136-139`) used by RELAY/OUTBOX before `Call.sign` (decision 11) |
+| 75 | Security 7: shells SHOULD NOT sign or broadcast napplet-supplied content they have reason to believe is ciphertext | SHOULD NOT | OK | The model keeps the stronger refusal: `Host.looksCiphertext` is never signed or broadcast (decision 11) |
 | 76 | Security 7: "MUST NOT provide `window.nostr` (NIP-07) or any signing/encryption primitives" | MUST NOT | OK + HOST | No component exposes a sign/encrypt operation to napplets; row 13 |
-| 77 | CSP: "shells SHOULD inject a CSP `meta` element as the first element in `head`" | SHOULD | OK + HOST | `Host.lean:58-59`; `Srcdoc.csp_first`: the CSP `meta` is the first element of `head`, after only element-free napplet tokens, under the modelled tokenizer; adversarial vectors in `Srcdoc.lean` |
+| 77 | CSP: shells MUST inject a CSP `meta` element as the first element in `head`, with `connect-src 'none'` unless a separate host policy grants exact origins | MUST | OK + HOST | `Host.lean`; `Srcdoc.csp_first`; `Srcdoc.baselineCsp` has `connect-src 'none'` |
 | 78 | "The shell MUST inject the policy only after verifying the signed artifact bytes, and the injected policy MUST remain outside the bytes used to compute `artifactHash`" | MUST | OK + HOST | `iframeCreated` only after `admit` (`Shell.lean:120-124`); hash from raw bytes (`Manifest.lean:258`); `Host.lean:57-59`; `Bootstrap.srcdoc` takes the bytes already verified by `checkManifest`; `Srcdoc.buildSrcdoc_bytes` |
 | 79 | "`connect-src` MAY name only the exact granted origins ... wildcard or scheme-wide sources SHOULD NOT be used" | MAY / SHOULD NOT | HOST | Baseline CSP (`connect-src 'none'`) per `Host.lean:58-59`; no direct-network policy modelled; `Srcdoc.baselineCsp` has `connect-src 'none'` |
 | 80 | "Shells MUST NOT substitute the broader `'unsafe-eval'`" | MUST NOT | OK + HOST | `Host.lean:58-59` (the baseline policy, which has `'wasm-unsafe-eval'` only); `Srcdoc.baselineCsp` (`'wasm-unsafe-eval'`, no `'unsafe-eval'`) |
 | 81 | "A shell that needs to restrict its own embedders MUST set `frame-ancestors` on the shell's HTTP response" | MUST (conditional) | RESOLVED (was MISMATCH) (host doc) | Outside the iframe model; `Host.lean` does not mention it |
 | 82 | "Shells SHOULD treat data released to a napplet as disclosable by that napplet" | SHOULD | OK | Design stance; nothing in the model assumes otherwise |
+| 83 | A port is bound to at most one iframe; a hello that presents an already-bound port tears down the presenter and does not close that port | MUST | OK | `hello_occupied_port_teardown`; the occupied-port vector keeps binding `7` on window `1` |
+| 84 | Before handoff, zero or several ports, or any other window message, removes the iframe and closes transferred ports that are not already bound | MUST | OK | `hello_wrong_count_teardown`, `pre_handoff_window_teardown`. `closeUnbound` emits `closePort` only for a pre-handoff hello that is not one port. A second hello emits `closePort` for the bound port and `removeFrame` (`revoke_second_hello`). Fresh ports transferred with that hello are closed by the host via `freshCloses`. `windowMsg` has no port list; the host uses `freshCloses` there too |
+| 85 | A child browsing context (`window.length > 0`) is replacement evidence and replaces the input that revealed it | MUST | HOST | `Shell.childFirst` delivers only `Input.windowMsg`. The revealing message is not dispatched. A child created and removed between events can be missed |
+| 86 | Before creating the iframe the embedding document MUST enforce `frame-src 'none'`; if the host cannot, it MUST NOT load the napplet | MUST | HOST | `Host.lean`. `srcdoc` still loads when the policy is in effect. A host that cannot establish it never reaches `Input.create`. Prerender, preconnect and dns-prefetch remain host-policy SHOULD items |
+| 87 | A browser shell MUST remove `RTC*` constructors and the six `webkit`/`moz` aliases from the napplet global before napplet script | MUST | OK | `Bootstrap.tpl8` names all six aliases and locks each, plus any own property whose name starts with `RTC`, as non-writable, non-configurable `undefined`. The prefix scan does not cover the aliases. If a descriptor cannot be installed that way, the bootstrap calls `window.stop()` and does not post hello, so the parser does not execute later markup. `scripts/check_bootstrap_lock.py` requires zero hellos and an unset guest marker for a failed lock. The removal does not reach a child realm |

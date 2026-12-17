@@ -231,12 +231,16 @@ verified manifest and artifact". The kehto runtime binds a permission principal
    e. bind `(dTag, artifactHash)` to the port in the first valid `napplet.hello` from that iframe's `Window`.
 3. A gateway MAY serve bytes. The runtime MUST verify its output against the signed manifest.
    Gateways are never trusted.
-4. The shell MUST accept at most one `napplet.hello` per iframe.
-5. The shell MUST treat the verified document as replaced on: a second `napplet.hello` or any
-   other window-level message from that iframe after handoff; a second `load` event; the port
-   closing or erroring.
-6. On any of those the shell MUST close the port, revoke the identity binding and every grant
-   and session attached to it, and remove the iframe.
+4. The shell MUST accept at most one `napplet.hello` per iframe. A port is bound to at most
+   one iframe. A hello that presents an already-bound port removes the presenting iframe and
+   leaves the existing binding in place.
+5. Before handoff, a hello with zero or several ports, or any other window-level message, is
+   a bootstrap fault. The shell closes transferred ports that are not already bound, does not
+   bind, removes the iframe, and does not keep waiting for a later hello.
+6. The shell MUST treat the verified document as replaced on: a second `napplet.hello` or any
+   other window-level message from that iframe; a child browsing context; a second `load`
+   event; the port closing or erroring. On replacement the shell MUST close the port, revoke
+   the identity binding and every grant and session attached to it, and remove the iframe.
 7. `close()` MUST be explicit on every teardown path, including paths that also remove the iframe.
 8. The shell MAY create a fresh iframe from the verified bytes afterward.
 9. The shell MUST NOT process NAP messages from any source other than the bound port.
@@ -269,8 +273,9 @@ through an isolated adapter.
 3. Shells MUST NOT send NAP messages via `iframeWindow.postMessage`, and MUST NOT transfer a
    port into the iframe themselves.
 4. The shell accepts `napplet.hello` only when `MessageEvent.source` is the `contentWindow` of an
-   iframe it created and exactly one port is attached. Sender identity is `MessageEvent.source`,
-   NOT `event.origin`. Messages from unknown sources MUST be silently dropped.
+   iframe it created and exactly one unbound port is attached. Any other pre-handoff window
+   message removes that iframe. Sender identity is `MessageEvent.source`, NOT `event.origin`.
+   Messages from unknown sources MUST be silently dropped.
 5. Shells SHOULD verify the bootstrap's port unreachability in CI (scan `window` and the
    injected namespace).
 
@@ -472,8 +477,8 @@ import { renderNappletRuntimePreludeCall } from '@napplet/shim/prelude';
 MUST: verify manifest signature and artifact hash before execution; create sandboxed iframes as
 specified; accept the single hello and bind identity to the port; tear down on revocation triggers;
 inject only supported domains; enforce capability, consent and storage policy by verified identity;
-never expose keys, wallet credentials or raw network; never sign or broadcast events containing
-ciphertext received from a napplet.
+never expose keys, wallet credentials or raw network; should not sign or broadcast content
+the shell has reason to believe is ciphertext. Detection is heuristic.
 
 MAY: expose any subset of domains; broker signing via NIP-46 remote signer, NIP-07 extension or
 own key management; scope storage per napplet; gate signing, payments, uploads and relays by
@@ -657,14 +662,16 @@ Transposition on emit: remove query, percent-decode pairs into a text-to-text pa
 coercion; reject fragment, malformed encoding, repeated names, or explicit payload with query.
 Structured data MUST use an explicit payload with a queryless topic.
 
-MUST/security: exact string match on the full topic (shell MAY intercept `shell:*`); shell copies
+MUST/security: exact string match on the full topic (the shell MUST NOT consume a topic
+instead of routing it to subscribers); shell copies
 topic unchanged; no delivery back to the emitter; `sender` derived from the authenticated endpoint;
 target must exist and be live before open; `inc.channel.opened` MUST be enqueued before a successful
 open result; auth checked once at open, not per message; shell MUST send `inc.channel.closed` to
 both sides on close, iframe removal or ACL revocation; on endpoint destruction it sends
 `inc.channel.closed` with reason `"peer destroyed"` to the surviving endpoint; binding retains buffered events and the terminal closed record until a handler
 registers, and on overflow MUST close the channel and notify both sides; broadcast excludes the
-sender and SHOULD NOT carry sensitive data; topic namespaces are not enforced, receivers SHOULD
+sender and SHOULD NOT carry sensitive data; a payload is delivered unchanged, and a per-channel
+limit closes that channel instead of dropping one recipient; topic namespaces are not enforced, receivers SHOULD
 check `sender`. A compromised extension forging channel messages is an accepted trust boundary.
 
 ### 15.4 NAP-THEME (`theme`)
@@ -1321,13 +1328,13 @@ unforgeable sender identity.
 5. **Injection** is outside the signed artifact, limited to the `window.napplet` namespace, and
    MUST NOT change the bytes used for `artifactHash`.
 6. **Silent ignore** of unknown types prevents capability probing.
-7. **No crypto in sandbox**: napplets produce cleartext only; shells MUST NOT sign or broadcast
-   events containing ciphertext received from a napplet; no `window.nostr`.
+7. **No crypto in sandbox**: napplets produce cleartext only; shells SHOULD NOT sign or
+   broadcast content they have reason to believe is ciphertext; no `window.nostr`.
 
-### 16.1 CSP advisory
+### 16.1 CSP
 
 An opaque origin does not stop fetch, WebSocket, Worker or subresource requests, and `srcdoc` has
-no HTTP response for a CSP header. Shells SHOULD inject a CSP `<meta http-equiv="Content-Security-Policy">`
+no HTTP response for a CSP header. Shells MUST inject a CSP `<meta http-equiv="Content-Security-Policy">`
 as the first element of `<head>`, before any napplet-controlled resource is parsed, only after
 verifying the artifact bytes, and outside the bytes used for `artifactHash`. Baseline directives:
 
@@ -1348,6 +1355,16 @@ base-uri 'none';
 form-action 'none'
 ```
 
+- Without that separate host policy, `connect-src` is `'none'`. Before creating the iframe the
+  embedding document MUST enforce `frame-src 'none'`. If the shell cannot ensure that policy, it
+  MUST NOT load the napplet. Shells SHOULD refuse prerender, preconnect and dns-prefetch links.
+- A browser shell MUST remove `RTC*` constructors and the six aliases `webkitRTCPeerConnection`,
+  `mozRTCPeerConnection`, `webkitRTCSessionDescription`, `mozRTCSessionDescription`,
+  `webkitRTCIceCandidate` and `mozRTCIceCandidate` from the napplet global before napplet script
+  runs. If a descriptor cannot be installed as non-writable, non-configurable `undefined`, the
+  bootstrap calls `window.stop()` and does not post `napplet.hello`. Stopping aborts the parser,
+  so later napplet markup is not executed. The shell MUST NOT treat that frame as handed off.
+  The removal does not reach a child realm.
 - If host policy permits direct network access, `connect-src` MAY name only exact granted origins;
   wildcard or scheme-wide sources SHOULD NOT be used. This is outside the shell-mediated NAP model.
 - `'wasm-unsafe-eval'` permits WebAssembly compilation only, not `eval()`/`Function()`. Shells MUST
